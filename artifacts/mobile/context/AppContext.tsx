@@ -16,6 +16,8 @@ export interface User {
   isPremium: boolean;
   uploadsCount: number;
   downloadCount: number;
+  googleId?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface Note {
@@ -63,19 +65,19 @@ function generateSampleNotes(): Note[] {
     for (let sem = 1; sem <= 4; sem++) {
       for (const subject of subjects.slice(0, 3)) {
         notes.push({
-          id: `note_${idx++}`,
+          id: `sample_note_${idx++}`,
           title: `${subject} – Complete Notes Sem ${sem}`,
           subject,
           department: dept,
           semester: sem,
           fileType: idx % 3 === 0 ? "image" : "pdf",
-          uploaderId: `user_${idx % 5}`,
+          uploaderId: `sample_user_${idx % 5}`,
           uploaderName: ["Ananya K.", "Rohan M.", "Priya S.", "Vikram N.", "Meera J."][idx % 5],
-          ratingAvg: parseFloat((3.5 + Math.random() * 1.4).toFixed(1)),
-          ratingCount: Math.floor(10 + Math.random() * 120),
-          downloadsCount: Math.floor(20 + Math.random() * 500),
+          ratingAvg: parseFloat((3.5 + (idx * 0.07) % 1.4).toFixed(1)),
+          ratingCount: 10 + (idx * 13) % 110,
+          downloadsCount: 20 + (idx * 37) % 480,
           timestamp: new Date(now - idx * 3600 * 1000 * 12).toISOString(),
-          size: `${(0.5 + Math.random() * 5).toFixed(1)} MB`,
+          size: `${(0.5 + (idx * 0.3) % 4.5).toFixed(1)} MB`,
           description: `Comprehensive ${subject} notes covering all important topics for Semester ${sem}. Includes diagrams, examples, and past paper solutions.`,
           tags: [dept, `Sem ${sem}`, subject],
         });
@@ -87,15 +89,30 @@ function generateSampleNotes(): Note[] {
 
 const SAMPLE_NOTES = generateSampleNotes();
 
+const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
+
+async function apiCall(path: string, options?: RequestInit) {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options?.headers ?? {}) },
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
 interface AppContextValue {
   user: User | null;
   notes: Note[];
   savedNotes: string[];
   downloadedNotes: string[];
   ratings: Rating[];
-  login: (email: string, name: string, dept: string, sem: number) => Promise<void>;
+  login: (email: string, name: string, dept: string, sem: number, googleId?: string, avatarUrl?: string | null) => Promise<void>;
   logout: () => void;
-  uploadNote: (note: Omit<Note, "id" | "uploaderId" | "uploaderName" | "ratingAvg" | "ratingCount" | "downloadsCount" | "timestamp">) => void;
+  uploadNote: (note: Omit<Note, "id" | "uploaderId" | "uploaderName" | "ratingAvg" | "ratingCount" | "downloadsCount" | "timestamp">) => Promise<void>;
   downloadNote: (noteId: string) => void;
   toggleSave: (noteId: string) => void;
   rateNote: (noteId: string, value: number) => void;
@@ -109,10 +126,12 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [notes, setNotes] = useState<Note[]>(SAMPLE_NOTES);
+  const [dbNotes, setDbNotes] = useState<Note[]>([]);
   const [savedNotes, setSavedNotes] = useState<string[]>([]);
   const [downloadedNotes, setDownloadedNotes] = useState<string[]>([]);
   const [ratings, setRatings] = useState<Rating[]>([]);
+
+  const notes = [...dbNotes, ...SAMPLE_NOTES];
 
   useEffect(() => {
     AsyncStorage.multiGet(["user", "savedNotes", "downloadedNotes", "ratings"]).then((results) => {
@@ -122,19 +141,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (downloadedEntry[1]) setDownloadedNotes(JSON.parse(downloadedEntry[1]));
       if (ratingsEntry[1]) setRatings(JSON.parse(ratingsEntry[1]));
     });
+    loadDbNotes();
   }, []);
 
-  const login = useCallback(async (email: string, name: string, dept: string, sem: number) => {
-    const newUser: User = {
-      id: `user_${Date.now()}`,
-      name,
-      email,
-      department: dept,
-      semester: sem,
-      isPremium: false,
-      uploadsCount: 0,
-      downloadCount: 0,
-    };
+  const loadDbNotes = async () => {
+    const data = await apiCall("/notes");
+    if (Array.isArray(data)) {
+      const mapped: Note[] = data.map((n: any) => ({
+        id: n.id,
+        title: n.title,
+        subject: n.subject,
+        department: n.department,
+        semester: n.semester,
+        fileType: n.fileType ?? n.file_type ?? "pdf",
+        uploaderId: n.uploaderId ?? n.uploader_id,
+        uploaderName: n.uploaderName ?? n.uploader_name,
+        ratingAvg: n.ratingAvg ?? n.rating_avg ?? 0,
+        ratingCount: n.ratingCount ?? n.rating_count ?? 0,
+        downloadsCount: n.downloadsCount ?? n.downloads_count ?? 0,
+        timestamp: n.createdAt ?? n.created_at ?? new Date().toISOString(),
+        size: n.size ?? "1 MB",
+        description: n.description ?? "",
+        tags: n.tags ?? [],
+      }));
+      setDbNotes(mapped);
+    }
+  };
+
+  const login = useCallback(async (
+    email: string,
+    name: string,
+    dept: string,
+    sem: number,
+    googleId?: string,
+    avatarUrl?: string | null,
+  ) => {
+    const id = googleId
+      ? `google_${googleId}`
+      : `user_${email.replace(/[^a-zA-Z0-9]/g, "_")}`;
+
+    const serverUser = await apiCall("/users/upsert", {
+      method: "POST",
+      body: JSON.stringify({ id, name, email, department: dept, semester: sem, googleId, avatarUrl }),
+    });
+
+    const newUser: User = serverUser
+      ? {
+          id: serverUser.id,
+          name: serverUser.name,
+          email: serverUser.email,
+          department: serverUser.department ?? dept,
+          semester: serverUser.semester ?? sem,
+          isPremium: serverUser.isPremium ?? serverUser.is_premium ?? false,
+          uploadsCount: serverUser.uploadsCount ?? serverUser.uploads_count ?? 0,
+          downloadCount: serverUser.downloadCount ?? serverUser.download_count ?? 0,
+          googleId: serverUser.googleId ?? serverUser.google_id,
+          avatarUrl: serverUser.avatarUrl ?? serverUser.avatar_url,
+        }
+      : { id, name, email, department: dept, semester: sem, isPremium: false, uploadsCount: 0, downloadCount: 0, googleId, avatarUrl };
+
     setUser(newUser);
     await AsyncStorage.setItem("user", JSON.stringify(newUser));
   }, []);
@@ -144,11 +209,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.removeItem("user");
   }, []);
 
-  const uploadNote = useCallback((note: Omit<Note, "id" | "uploaderId" | "uploaderName" | "ratingAvg" | "ratingCount" | "downloadsCount" | "timestamp">) => {
+  const uploadNote = useCallback(async (note: Omit<Note, "id" | "uploaderId" | "uploaderName" | "ratingAvg" | "ratingCount" | "downloadsCount" | "timestamp">) => {
     if (!user) return;
+    const id = `note_${user.id}_${Date.now()}`;
     const newNote: Note = {
       ...note,
-      id: `note_user_${Date.now()}`,
+      id,
       uploaderId: user.id,
       uploaderName: user.name,
       ratingAvg: 0,
@@ -156,8 +222,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       downloadsCount: 0,
       timestamp: new Date().toISOString(),
     };
-    setNotes((prev) => [newNote, ...prev]);
+
+    setDbNotes((prev) => [newNote, ...prev]);
     setUser((prev) => prev ? { ...prev, uploadsCount: prev.uploadsCount + 1 } : prev);
+
+    await apiCall("/notes", {
+      method: "POST",
+      body: JSON.stringify({
+        id,
+        title: note.title,
+        subject: note.subject,
+        department: note.department,
+        semester: note.semester,
+        fileType: note.fileType,
+        uploaderId: user.id,
+        uploaderName: user.name,
+        size: note.size,
+        description: note.description,
+        tags: note.tags,
+      }),
+    });
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev };
+      AsyncStorage.setItem("user", JSON.stringify(updated));
+      return updated;
+    });
   }, [user]);
 
   const downloadNote = useCallback((noteId: string) => {
@@ -165,9 +255,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const updated = [...downloadedNotes, noteId];
     setDownloadedNotes(updated);
     AsyncStorage.setItem("downloadedNotes", JSON.stringify(updated));
-    setNotes((prev) => prev.map((n) => n.id === noteId ? { ...n, downloadsCount: n.downloadsCount + 1 } : n));
-    setUser((prev) => prev ? { ...prev, downloadCount: prev.downloadCount + 1 } : prev);
-  }, [downloadedNotes]);
+    setDbNotes((prev) => prev.map((n) => n.id === noteId ? { ...n, downloadsCount: n.downloadsCount + 1 } : n));
+    setUser((prev) => {
+      if (!prev) return prev;
+      const u = { ...prev, downloadCount: prev.downloadCount + 1 };
+      AsyncStorage.setItem("user", JSON.stringify(u));
+      return u;
+    });
+    if (user) {
+      apiCall(`/notes/${noteId}/download`, { method: "PATCH", body: JSON.stringify({ userId: user.id }) });
+    }
+  }, [downloadedNotes, user]);
 
   const toggleSave = useCallback((noteId: string) => {
     setSavedNotes((prev) => {
@@ -187,7 +285,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       AsyncStorage.setItem("ratings", JSON.stringify(updated));
       return updated;
     });
-    setNotes((prev) =>
+    setDbNotes((prev) =>
       prev.map((n) => {
         if (n.id !== noteId) return n;
         const noteRatings = ratings.filter((r) => r.noteId === noteId && r.userId !== user.id);
@@ -196,6 +294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ...n, ratingAvg: parseFloat(avg.toFixed(1)), ratingCount: allRatings.length };
       })
     );
+    apiCall(`/notes/${noteId}/rate`, { method: "POST", body: JSON.stringify({ userId: user.id, ratingValue: value }) });
   }, [user, ratings]);
 
   const getUserRating = useCallback((noteId: string) => {
@@ -208,6 +307,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!prev) return prev;
       const updated = { ...prev, isPremium: true };
       AsyncStorage.setItem("user", JSON.stringify(updated));
+      if (prev.id) apiCall(`/users/${prev.id}/premium`, { method: "PATCH" });
       return updated;
     });
   }, []);

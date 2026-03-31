@@ -17,7 +17,42 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 
+const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID;
+const GOOGLE_CONFIGURED = Boolean(GOOGLE_WEB_CLIENT_ID || GOOGLE_IOS_CLIENT_ID || GOOGLE_ANDROID_CLIENT_ID);
+
 export default function LoginScreen() {
+  return GOOGLE_CONFIGURED ? <LoginWithGoogle /> : <LoginForm />;
+}
+
+function LoginWithGoogle() {
+  const Google = require("expo-auth-session/providers/google");
+  const WebBrowser = require("expo-web-browser");
+  WebBrowser.maybeCompleteAuthSession();
+
+  const [request, response, promptAsync] = Google.useAuthRequest({
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+    iosClientId: GOOGLE_IOS_CLIENT_ID,
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+  });
+
+  return (
+    <LoginForm
+      googleRequest={request}
+      googleResponse={response}
+      promptAsync={promptAsync}
+    />
+  );
+}
+
+interface LoginFormProps {
+  googleRequest?: any;
+  googleResponse?: any;
+  promptAsync?: () => void;
+}
+
+function LoginForm({ googleRequest, googleResponse, promptAsync }: LoginFormProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { login, departments } = useApp();
@@ -27,7 +62,59 @@ export default function LoginScreen() {
   const [dept, setDept] = useState("CSE");
   const [sem, setSem] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [showDeptPicker, setShowDeptPicker] = useState(false);
+
+  React.useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type === "success") {
+      handleGoogleSuccess(googleResponse.authentication?.accessToken ?? "");
+    } else if (googleResponse.type === "error") {
+      setGoogleLoading(false);
+      Alert.alert("Google Sign-In Failed", "Could not sign in with Google. Please try again.");
+    } else if (googleResponse.type === "cancel" || googleResponse.type === "dismiss") {
+      setGoogleLoading(false);
+    }
+  }, [googleResponse]);
+
+  const handleGoogleSuccess = async (accessToken: string) => {
+    if (!accessToken) {
+      setGoogleLoading(false);
+      return;
+    }
+    try {
+      const res = await fetch("https://www.googleapis.com/userinfo/v2/me", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const userInfo = await res.json();
+      await login(
+        userInfo.email,
+        userInfo.name ?? userInfo.email,
+        dept,
+        sem,
+        userInfo.id,
+        userInfo.picture ?? null,
+      );
+      router.replace("/(tabs)/browse");
+    } catch {
+      Alert.alert("Error", "Failed to get Google profile. Please try again.");
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = () => {
+    if (!GOOGLE_CONFIGURED || !promptAsync) {
+      Alert.alert(
+        "Google Sign-In Not Configured",
+        "Add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to your environment secrets to enable Google sign-in.",
+      );
+      return;
+    }
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setGoogleLoading(true);
+    promptAsync();
+  };
 
   const handleLogin = async () => {
     if (!name.trim() || !email.trim()) {
@@ -72,6 +159,23 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.form}>
+          <Pressable
+            style={[styles.googleBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+            onPress={handleGoogleSignIn}
+            disabled={googleLoading || (GOOGLE_CONFIGURED ? !googleRequest : false)}
+          >
+            <GoogleLogo />
+            <Text style={[styles.googleBtnText, { color: colors.foreground }]}>
+              {googleLoading ? "Signing in..." : "Continue with Google"}
+            </Text>
+          </Pressable>
+
+          <View style={styles.divider}>
+            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+            <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or continue with email</Text>
+            <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
+          </View>
+
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Get Started</Text>
 
           <View style={styles.inputGroup}>
@@ -174,6 +278,14 @@ export default function LoginScreen() {
   );
 }
 
+function GoogleLogo() {
+  return (
+    <View style={styles.googleLogo}>
+      <Text style={styles.googleLogoG}>G</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 24 },
@@ -189,6 +301,36 @@ const styles = StyleSheet.create({
   appName: { fontSize: 28, fontFamily: "Inter_700Bold", marginBottom: 4 },
   tagline: { fontSize: 14, fontFamily: "Inter_400Regular" },
   form: { gap: 18 },
+  googleBtn: {
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  googleLogo: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#4285f4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  googleLogoG: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontFamily: "Inter_700Bold",
+  },
+  googleBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  divider: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  dividerLine: { flex: 1, height: 1 },
+  dividerText: { fontSize: 12, fontFamily: "Inter_400Regular" },
   sectionTitle: { fontSize: 20, fontFamily: "Inter_600SemiBold", marginBottom: 4 },
   inputGroup: { gap: 7 },
   label: { fontSize: 12, fontFamily: "Inter_500Medium", textTransform: "uppercase", letterSpacing: 0.5 },

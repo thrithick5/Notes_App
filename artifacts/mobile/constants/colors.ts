@@ -1,7 +1,7 @@
 const colors = {
   light: {
     text: "#1a1a2e",
-    tint: "#4a7c59",
+    tint: "#1a1a2e",
 
     background: "#fafafa",
     foreground: "#1a1a2e",
@@ -9,17 +9,17 @@ const colors = {
     card: "#ffffff",
     cardForeground: "#1a1a2e",
 
-    primary: "#4a7c59",
+    primary: "#1a1a2e",
     primaryForeground: "#ffffff",
 
-    secondary: "#f0f4f1",
-    secondaryForeground: "#2d5a3d",
+    secondary: "#f2f2f4",
+    secondaryForeground: "#1a1a2e",
 
     muted: "#f4f5f7",
     mutedForeground: "#8a8a9b",
 
-    accent: "#e8f0eb",
-    accentForeground: "#2d5a3d",
+    accent: "#f0f0f3",
+    accentForeground: "#1a1a2e",
 
     destructive: "#e05252",
     destructiveForeground: "#ffffff",
@@ -33,8 +33,8 @@ const colors = {
     star: "#f5a623",
     starEmpty: "#e0e0eb",
 
-    tag: "#e8f0eb",
-    tagText: "#2d5a3d",
+    tag: "#f0f0f3",
+    tagText: "#1a1a2e",
 
     badge: "#e8effe",
     badgeText: "#3a5bd9",
@@ -42,8 +42,8 @@ const colors = {
     premium: "#f9f0e8",
     premiumText: "#b56b2a",
 
-    success: "#4a7c59",
-    successBg: "#e8f0eb",
+    success: "#2d7d46",
+    successBg: "#eaf4ee",
   },
 
   radius: 12,
