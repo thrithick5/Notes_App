@@ -20,7 +20,12 @@ import { useColors } from "@/hooks/useColors";
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
 const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID;
-const GOOGLE_CONFIGURED = Boolean(GOOGLE_WEB_CLIENT_ID || GOOGLE_IOS_CLIENT_ID || GOOGLE_ANDROID_CLIENT_ID);
+
+const isWeb = Platform.OS === "web";
+const GOOGLE_CONFIGURED =
+  (isWeb && Boolean(GOOGLE_WEB_CLIENT_ID)) ||
+  (!isWeb && Platform.OS === "ios" && Boolean(GOOGLE_IOS_CLIENT_ID)) ||
+  (!isWeb && Platform.OS === "android" && Boolean(GOOGLE_ANDROID_CLIENT_ID));
 
 export default function LoginScreen() {
   return GOOGLE_CONFIGURED ? <LoginWithGoogle /> : <LoginForm />;
