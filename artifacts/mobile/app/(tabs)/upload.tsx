@@ -1,8 +1,12 @@
 import { Feather } from "@expo/vector-icons";
+import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
 import React, { useState } from "react";
 import {
+  ActionSheetIOS,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,6 +20,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
 
+interface PickedFile {
+  name: string;
+  size: string;
+  uri?: string;
+  type: "pdf" | "image";
+}
+
 export default function UploadScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -27,6 +38,7 @@ export default function UploadScreen() {
   const [sem, setSem] = useState(user?.semester || 1);
   const [description, setDescription] = useState("");
   const [fileType, setFileType] = useState<"pdf" | "image">("pdf");
+  const [pickedFile, setPickedFile] = useState<PickedFile | null>(null);
   const [showDeptPicker, setShowDeptPicker] = useState(false);
   const [showSubjectPicker, setShowSubjectPicker] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -34,25 +46,118 @@ export default function UploadScreen() {
 
   const subjects = subjectsByDept[dept] ?? [];
 
-  const handleUpload = () => {
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const pickPDF = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/pdf",
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      setPickedFile({
+        name: asset.name,
+        size: asset.size ? formatBytes(asset.size) : "Unknown",
+        uri: asset.uri,
+        type: "pdf",
+      });
+      if (!title.trim()) setTitle(asset.name.replace(/\.pdf$/i, ""));
+    } catch {
+      Alert.alert("Error", "Could not pick the file. Please try again.");
+    }
+  };
+
+  const pickImage = async (useCamera: boolean) => {
+    try {
+      let result: ImagePicker.ImagePickerResult;
+      if (useCamera) {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== "granted") {
+          Alert.alert("Permission Required", "Camera access is needed to take photos of your notes.");
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.85,
+          allowsEditing: true,
+        });
+      } else {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== "granted") {
+          Alert.alert("Permission Required", "Photo library access is needed to pick images.");
+          return;
+        }
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.85,
+          allowsEditing: true,
+        });
+      }
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      const sizeStr = asset.fileSize ? formatBytes(asset.fileSize) : "~2 MB";
+      const fileName = asset.fileName ?? `photo_${Date.now()}.jpg`;
+      setPickedFile({ name: fileName, size: sizeStr, uri: asset.uri, type: "image" });
+      if (!title.trim()) setTitle(fileName.replace(/\.[^.]+$/, "").replace(/_/g, " "));
+    } catch {
+      Alert.alert("Error", "Could not pick the image. Please try again.");
+    }
+  };
+
+  const handlePickImage = () => {
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: ["Cancel", "Take Photo", "Choose from Library"], cancelButtonIndex: 0 },
+        (idx) => {
+          if (idx === 1) pickImage(true);
+          if (idx === 2) pickImage(false);
+        },
+      );
+    } else {
+      Alert.alert("Add Image", "Choose how to add your notes image", [
+        { text: "Take Photo", onPress: () => pickImage(true) },
+        { text: "Choose from Library", onPress: () => pickImage(false) },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    }
+  };
+
+  const handleFilePick = () => {
+    if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (fileType === "pdf") {
+      pickPDF();
+    } else {
+      handlePickImage();
+    }
+  };
+
+  const handleUpload = async () => {
     if (!title.trim() || !subject || !dept) {
       Alert.alert("Missing Info", "Please fill in the title, subject, and department.");
       return;
     }
+    if (!pickedFile) {
+      Alert.alert("No File", `Please ${fileType === "pdf" ? "pick a PDF file" : "add an image"} first.`);
+      return;
+    }
     if (Platform.OS !== "web") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setUploading(true);
-    setTimeout(() => {
-      uploadNote({
+    try {
+      await uploadNote({
         title: title.trim(),
         subject,
         department: dept,
         semester: sem,
         description: description.trim() || `Notes for ${subject} - Semester ${sem}`,
         fileType,
-        size: `${(0.5 + Math.random() * 4).toFixed(1)} MB`,
+        size: pickedFile.size,
         tags: [dept, `Sem ${sem}`, subject],
       });
-      setUploading(false);
       setSuccess(true);
       if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setTimeout(() => {
@@ -60,8 +165,11 @@ export default function UploadScreen() {
         setTitle("");
         setSubject("");
         setDescription("");
+        setPickedFile(null);
       }, 2500);
-    }, 1200);
+    } finally {
+      setUploading(false);
+    }
   };
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
@@ -102,7 +210,7 @@ export default function UploadScreen() {
                     borderColor: fileType === type ? colors.primary : colors.border,
                   },
                 ]}
-                onPress={() => setFileType(type)}
+                onPress={() => { setFileType(type); setPickedFile(null); }}
               >
                 <Feather
                   name={type === "pdf" ? "file-text" : "image"}
@@ -115,6 +223,71 @@ export default function UploadScreen() {
               </Pressable>
             ))}
           </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
+            {fileType === "pdf" ? "PDF File" : "Image"}
+          </Text>
+
+          {pickedFile ? (
+            <View style={[styles.filePreview, { borderColor: colors.border, backgroundColor: colors.card }]}>
+              {fileType === "image" && pickedFile.uri ? (
+                <Image source={{ uri: pickedFile.uri }} style={styles.imagePreview} resizeMode="cover" />
+              ) : (
+                <View style={[styles.pdfIconWrap, { backgroundColor: colors.accent }]}>
+                  <Feather name="file-text" size={28} color={colors.primary} />
+                </View>
+              )}
+              <View style={styles.fileInfo}>
+                <Text style={[styles.fileName, { color: colors.foreground }]} numberOfLines={2}>{pickedFile.name}</Text>
+                <Text style={[styles.fileSize, { color: colors.mutedForeground }]}>{pickedFile.size}</Text>
+              </View>
+              <Pressable onPress={() => setPickedFile(null)} style={styles.removeFile}>
+                <Feather name="x" size={18} color={colors.mutedForeground} />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              style={[styles.filePicker, { borderColor: colors.border, backgroundColor: colors.input }]}
+              onPress={handleFilePick}
+            >
+              <View style={[styles.filePickerIcon, { backgroundColor: colors.accent }]}>
+                <Feather
+                  name={fileType === "pdf" ? "file-plus" : "camera"}
+                  size={22}
+                  color={colors.primary}
+                />
+              </View>
+              <Text style={[styles.filePickerTitle, { color: colors.foreground }]}>
+                {fileType === "pdf" ? "Pick a PDF file" : "Add a photo"}
+              </Text>
+              <Text style={[styles.filePickerSub, { color: colors.mutedForeground }]}>
+                {fileType === "pdf"
+                  ? "Tap to browse and select your PDF"
+                  : "Take a photo or choose from gallery"}
+              </Text>
+            </Pressable>
+          )}
+
+          {fileType === "image" && !pickedFile && (
+            <View style={styles.imageActions}>
+              <Pressable
+                style={[styles.imageActionBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+                onPress={() => pickImage(true)}
+              >
+                <Feather name="camera" size={16} color={colors.primary} />
+                <Text style={[styles.imageActionText, { color: colors.foreground }]}>Camera</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.imageActionBtn, { borderColor: colors.border, backgroundColor: colors.card }]}
+                onPress={() => pickImage(false)}
+              >
+                <Feather name="image" size={16} color={colors.primary} />
+                <Text style={[styles.imageActionText, { color: colors.foreground }]}>Gallery</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
 
         <View style={styles.section}>
@@ -225,7 +398,7 @@ export default function UploadScreen() {
           disabled={uploading || success}
         >
           {uploading ? (
-            <Text style={[styles.uploadBtnText, { color: colors.primaryForeground }]}>Uploading...</Text>
+            <Text style={[styles.uploadBtnText, { color: colors.mutedForeground }]}>Uploading...</Text>
           ) : success ? (
             <>
               <Feather name="check" size={18} color={colors.success} />
@@ -245,11 +418,7 @@ export default function UploadScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    paddingHorizontal: 18,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-  },
+  header: { paddingHorizontal: 18, paddingBottom: 14, borderBottomWidth: 1 },
   heading: { fontSize: 26, fontFamily: "Inter_700Bold", marginBottom: 4 },
   subtitle: { fontSize: 13, fontFamily: "Inter_400Regular" },
   scroll: { paddingHorizontal: 18, paddingTop: 20, gap: 18 },
@@ -267,6 +436,56 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fileTypeText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  filePicker: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    padding: 24,
+    alignItems: "center",
+    gap: 8,
+  },
+  filePickerIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  filePickerTitle: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  filePickerSub: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
+  filePreview: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    gap: 12,
+  },
+  imagePreview: { width: 60, height: 60, borderRadius: 10 },
+  pdfIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fileInfo: { flex: 1 },
+  fileName: { fontSize: 14, fontFamily: "Inter_500Medium", lineHeight: 20 },
+  fileSize: { fontSize: 12, fontFamily: "Inter_400Regular", marginTop: 2 },
+  removeFile: { padding: 4 },
+  imageActions: { flexDirection: "row", gap: 10 },
+  imageActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  imageActionText: { fontSize: 14, fontFamily: "Inter_500Medium" },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -277,12 +496,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   input: { flex: 1, fontSize: 14, fontFamily: "Inter_400Regular" },
-  dropdown: {
-    borderRadius: 12,
-    borderWidth: 1,
-    overflow: "hidden",
-    marginTop: 4,
-  },
+  dropdown: { borderRadius: 12, borderWidth: 1, overflow: "hidden", marginTop: 4 },
   dropdownItem: {
     flexDirection: "row",
     alignItems: "center",
@@ -302,13 +516,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   semText: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
-  textareaWrap: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 80,
-  },
+  textareaWrap: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 12, minHeight: 80 },
   textarea: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 20 },
   uploadBtn: {
     height: 52,
