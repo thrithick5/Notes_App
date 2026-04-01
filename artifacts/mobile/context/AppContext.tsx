@@ -44,16 +44,33 @@ export interface Rating {
   ratingValue: number;
 }
 
-const DEPARTMENTS = ["CSE", "ISE", "ECE", "MECH", "CIVIL", "EEE", "BCA", "MBA"];
+const DEPARTMENTS = [
+  "CSE", "IT", "ISE", "ECE", "EEE", "ETE",
+  "MECH", "CIVIL", "CHEM", "AERO", "AUTO",
+  "AIDS", "AIML", "BIO-TECH", "MINING",
+  "TEXTILE", "AGRI", "ENV", "MARINE", "PETROLEUM",
+];
 const SUBJECTS_BY_DEPT: Record<string, string[]> = {
-  CSE: ["Data Structures", "Algorithms", "OS", "DBMS", "CN", "Compiler Design", "Machine Learning"],
-  ISE: ["Software Engineering", "Web Technology", "DBMS", "CN", "Data Mining"],
-  ECE: ["Signals & Systems", "Digital Electronics", "VLSI", "Microprocessors", "Communication"],
-  MECH: ["Thermodynamics", "Fluid Mechanics", "Machine Design", "Manufacturing"],
-  CIVIL: ["Structural Analysis", "Fluid Mechanics", "Surveying", "Geotechnical"],
-  EEE: ["Power Systems", "Electrical Machines", "Control Systems", "Power Electronics"],
-  BCA: ["Programming Fundamentals", "Web Development", "DBMS", "Computer Networks"],
-  MBA: ["Financial Management", "Marketing", "HR Management", "Business Strategy"],
+  CSE:      ["Data Structures", "Algorithms", "OS", "DBMS", "Computer Networks", "Compiler Design", "Machine Learning", "Software Engineering"],
+  IT:       ["Web Technology", "DBMS", "Computer Networks", "Software Engineering", "Cloud Computing", "Cyber Security"],
+  ISE:      ["Software Engineering", "Web Technology", "DBMS", "Data Mining", "Information Security", "Cloud Computing"],
+  ECE:      ["Signals & Systems", "Digital Electronics", "VLSI Design", "Microprocessors", "Communication Systems", "Embedded Systems"],
+  EEE:      ["Power Systems", "Electrical Machines", "Control Systems", "Power Electronics", "Circuit Analysis", "Renewable Energy"],
+  ETE:      ["Telecommunications", "Signal Processing", "Microwave Engineering", "Optical Fiber", "Mobile Communications"],
+  MECH:     ["Thermodynamics", "Fluid Mechanics", "Machine Design", "Manufacturing Processes", "Heat Transfer", "Robotics"],
+  CIVIL:    ["Structural Analysis", "Fluid Mechanics", "Surveying", "Geotechnical Engineering", "Transportation Engineering", "Environmental Engineering"],
+  CHEM:     ["Chemical Reaction Engineering", "Thermodynamics", "Mass Transfer", "Process Control", "Fluid Mechanics"],
+  AERO:     ["Aerodynamics", "Flight Mechanics", "Aircraft Structures", "Propulsion", "Avionics"],
+  AUTO:     ["Automotive Engineering", "IC Engines", "Vehicle Dynamics", "Transmission Systems", "CAD/CAM"],
+  AIDS:     ["Machine Learning", "Deep Learning", "Data Analytics", "Big Data", "NLP", "Computer Vision"],
+  AIML:     ["Artificial Intelligence", "Machine Learning", "Neural Networks", "Reinforcement Learning", "Computer Vision"],
+  "BIO-TECH": ["Biochemistry", "Microbiology", "Genetic Engineering", "Bioprocess Technology", "Immunology"],
+  MINING:   ["Mining Engineering", "Rock Mechanics", "Mine Ventilation", "Mineral Processing"],
+  TEXTILE:  ["Textile Technology", "Fabric Science", "Textile Chemistry", "Spinning Technology"],
+  AGRI:     ["Soil Science", "Crop Science", "Irrigation Engineering", "Farm Machinery", "Agricultural Economics"],
+  ENV:      ["Environmental Engineering", "Waste Management", "Water Treatment", "Air Pollution Control"],
+  MARINE:   ["Marine Engineering", "Naval Architecture", "Ship Propulsion", "Marine Hydrodynamics"],
+  PETROLEUM:["Petroleum Engineering", "Reservoir Engineering", "Drilling Engineering", "Production Technology"],
 };
 
 function generateSampleNotes(): Note[] {
